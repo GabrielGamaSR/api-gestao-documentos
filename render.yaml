@@ -1,0 +1,37 @@
+# Render — API de Gestão de Documentos (v2, com RAG)
+# Deploy por Blueprint: conecte o repositório no Render e ele cria a API +
+# o PostgreSQL gratuito. Detalhes em DEPLOY.md.
+services:
+  - type: web
+    name: api-gestao-documentos
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    # Aplica as migrações Alembic antes de subir a API.
+    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: docs-db
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - key: EMBEDDING_PROVIDER
+        value: tfidf
+      - key: OPENAI_MODEL
+        value: gpt-4o-mini
+      # Sem chave, a API responde no modo extrativo. Para respostas geradas
+      # por LLM, crie a variável no painel do Render (nunca commite a chave).
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: PYTHON_VERSION
+        value: 3.12.0
+    # Plano gratuito: a API "dorme" após inatividade e demora ~1 min para
+    # acordar na primeira requisição.
+
+databases:
+  - name: docs-db
+    databaseName: docs
+    user: docs
+    plan: free
+    # Atenção: no plano gratuito o banco expira após 90 dias. Para uso
+    # contínuo, considere o plano pago ou exporte os dados antes.
