@@ -11,9 +11,15 @@ services:
       - pgdata:/var/lib/postgresql/data
   api:
     build: .
+    # Sobe o schema com as migrações antes de iniciar a API.
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
     environment:
       DATABASE_URL: postgresql://docs:docs@db:5432/docs
       SECRET_KEY: troque-este-segredo-antes-do-deploy
+      # Para respostas geradas por LLM, crie um .env com OPENAI_API_KEY (ver .env.example).
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
     ports:
       - "8000:8000"
     depends_on:
