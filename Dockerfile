@@ -3,4 +3,7 @@ WORKDIR /code
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
+COPY alembic ./alembic
+COPY alembic.ini .
+# As migrações rodam no start (docker compose / Render); ver DEPLOY.md.
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
