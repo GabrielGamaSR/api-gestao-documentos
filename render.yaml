@@ -34,5 +34,6 @@ databases:
     databaseName: docs
     user: docs
     plan: free
-    # Atenção: no plano gratuito o banco expira após 90 dias. Para uso
-    # contínuo, considere o plano pago ou exporte os dados antes.
+    # Atenção: no plano gratuito o banco expira após 30 dias (neste deploy,
+    # em 08/01/2027). Para uso contínuo, considere o plano pago ou exporte
+    # os dados antes.
