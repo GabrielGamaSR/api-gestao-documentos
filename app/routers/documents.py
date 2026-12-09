@@ -1,10 +1,12 @@
+import json
+import os
 import re
 from io import BytesIO
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy.orm import Session
 
-from .. import models, schemas
+from .. import llm, models, rag, schemas
 from ..database import get_db
 from ..security import usuario_atual
 
@@ -57,6 +59,35 @@ def extrair_texto(nome: str, conteudo: bytes) -> str:
         return ""
 
 
+def indexar_documento(db: Session, doc: models.Document) -> None:
+    """Divide o texto extraído em chunks e os salva para o RAG.
+
+    Com embeddings densos, o vetor de cada chunk é calculado e salvo aqui;
+    no TF-IDF (padrão) o vetor é calculado na hora da consulta. A indexação
+    nunca quebra o upload: qualquer erro é ignorado e os chunks são gerados
+    sob demanda na consulta.
+    """
+    try:
+        db.query(models.DocumentChunk).filter(models.DocumentChunk.document_id == doc.id).delete()
+        textos = rag.chunk_text(doc.texto_extraido or "")
+        usar_denso = False
+        embedder = None
+        if os.getenv("EMBEDDING_PROVIDER", "tfidf").lower() == "sentence-transformers":
+            try:
+                embedder = rag.SentenceTransformerEmbedder()
+                usar_denso = True
+            except Exception:
+                usar_denso = False
+        for i, trecho in enumerate(textos):
+            embedding = None
+            if usar_denso and embedder is not None:
+                embedding = json.dumps(embedder.vetor(trecho))
+            db.add(models.DocumentChunk(document_id=doc.id, user_id=doc.user_id, indice=i, texto=trecho, embedding=embedding))
+        db.commit()
+    except Exception:
+        db.rollback()
+
+
 @router.post("", response_model=schemas.DocumentOut, status_code=201)
 async def upload_document(
     file: UploadFile = File(...),
@@ -75,6 +106,7 @@ async def upload_document(
     db.add(doc)
     db.commit()
     db.refresh(doc)
+    indexar_documento(db, doc)
     return doc
 
 
@@ -125,6 +157,53 @@ def resumo_document(doc_id: int, db: Session = Depends(get_db), user: models.Use
     }
 
 
+def _fontes_de_documentos(db: Session, docs: list[models.Document]) -> list[schemas.FonteUsada]:
+    return [
+        schemas.FonteUsada(
+            documento_id=d.id,
+            nome_arquivo=d.nome_arquivo,
+            trecho=(d.texto_extraido or "")[:300],
+        )
+        for d in docs
+    ]
+
+
+def _responder_rag(db: Session, user: models.User, pergunta: str, document_id: int | None = None) -> dict:
+    """RAG: recupera os trechos relevantes e responde (LLM ou extrativo)."""
+    resultados = rag.recuperar(db, user.id, pergunta, document_id=document_id)
+    if not resultados:
+        return {
+            "resposta": "Não encontrei esse assunto nos seus documentos enviados.",
+            "documentos_usados": [],
+            "fonte": "rag",
+            "fontes": [],
+        }
+
+    resposta_llm = llm.gerar_resposta(pergunta, resultados)
+    if resposta_llm:
+        return {
+            "resposta": resposta_llm,
+            "documentos_usados": sorted({r["documento_id"] for r in resultados}),
+            "fonte": "rag",
+            "fontes": [schemas.FonteUsada(**r) for r in resultados],
+        }
+
+    # Sem LLM configurado (ou LLM indisponível): resposta extrativa, com os
+    # trechos recuperados e o nome do documento-fonte de cada um.
+    trechos = "\n\n".join(
+        f"— {r['nome_arquivo']}: {r['trecho']}" for r in resultados
+    )
+    return {
+        "resposta": (
+            "Com base nos seus documentos (resposta extrativa — configure "
+            "OPENAI_API_KEY para respostas geradas por LLM):\n\n" + trechos
+        ),
+        "documentos_usados": sorted({r["documento_id"] for r in resultados}),
+        "fonte": "extrativo",
+        "fontes": [schemas.FonteUsada(**r) for r in resultados],
+    }
+
+
 @router.post("/perguntas", response_model=schemas.PerguntaOut)
 def perguntar(dados: schemas.PerguntaIn, db: Session = Depends(get_db), user: models.User = Depends(usuario_atual)):
     pergunta = dados.pergunta.lower()
@@ -132,8 +211,8 @@ def perguntar(dados: schemas.PerguntaIn, db: Session = Depends(get_db), user: mo
     if not docs:
         return {"resposta": "Você ainda não enviou nenhum documento.", "documentos_usados": []}
 
-    # "Quanto foi gasto em novembro?" — soma os valores dos documentos daquele mês.
-    # (Versão simples, sem LLM: a busca semântica/RAG é o próximo passo do projeto.)
+    # "Quanto foi gasto em novembro?" — soma dos valores dos documentos do mês.
+    # Caminho estruturado: usa os valores já extraídos no upload.
     mes_nome = next((nome for nome in MESES if nome in pergunta), None)
     if any(p in pergunta for p in ["quanto", "gasto", "gastou", "total", "som"]):
         filtrados = docs
@@ -146,11 +225,22 @@ def perguntar(dados: schemas.PerguntaIn, db: Session = Depends(get_db), user: mo
         return {
             "resposta": f"Soma dos valores identificados: R$ {total:.2f}, em {len(filtrados)} documento(s).",
             "documentos_usados": [d.id for d in filtrados],
+            "fonte": "estruturado",
+            "fontes": _fontes_de_documentos(db, filtrados),
         }
 
-    palavras = [p for p in re.findall(r"\w+", pergunta) if len(p) > 3]
-    achados = [d for d in docs if any(p in (d.texto_extraido or "").lower() for p in palavras)]
-    if achados:
-        d = achados[0]
-        return {"resposta": f"Encontrei em '{d.nome_arquivo}': {(d.texto_extraido or '')[:400]}", "documentos_usados": [d.id for d in achados]}
-    return {"resposta": "Não encontrei esse assunto nos seus documentos enviados.", "documentos_usados": []}
+    return _responder_rag(db, user, dados.pergunta)
+
+
+@router.get("/{doc_id}/perguntas", response_model=schemas.PerguntaOut)
+def perguntar_sobre_documento(
+    doc_id: int,
+    pergunta: str = Query(..., description="Pergunta sobre este documento"),
+    db: Session = Depends(get_db),
+    user: models.User = Depends(usuario_atual),
+):
+    """Pergunta restrita a um único documento (RAG com os chunks dele)."""
+    doc = db.query(models.Document).filter(models.Document.id == doc_id, models.Document.user_id == user.id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Documento não encontrado")
+    return _responder_rag(db, user, pergunta, document_id=doc_id)
