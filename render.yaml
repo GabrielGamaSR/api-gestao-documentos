@@ -25,6 +25,7 @@ services:
         sync: false
       - key: PYTHON_VERSION
         value: 3.12.0
+    plan: free
     # Plano gratuito: a API "dorme" após inatividade e demora ~1 min para
     # acordar na primeira requisição.
 
