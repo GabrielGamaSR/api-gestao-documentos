@@ -68,6 +68,6 @@ apague o `app.db` e rode `alembic upgrade head`.
 ## Limites do plano gratuito
 
 - A API "dorme" após ~15 min sem uso; a primeira requisição demora ~1 min.
-- O PostgreSQL gratuito expira após 90 dias — exporte os dados antes ou
+- O PostgreSQL gratuito expira após 30 dias — neste deploy, em 08/01/2027 — exporte os dados antes ou
   migre para o plano pago quando o projeto virar uso contínuo.
 - Alternativas gratuitas com o mesmo `Dockerfile`: Railway e Fly.io.
