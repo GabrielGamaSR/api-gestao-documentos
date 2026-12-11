@@ -35,7 +35,12 @@ def extrair_valor(texto: str) -> float | None:
     # Procura "R$ 1.234,56" ou "total: 1234.56" e devolve o maior valor encontrado.
     valores = []
     for m in re.finditer(r"R\$\s*([\d.,]+)", texto):
-        valores.append(float(m.group(1).replace(".", "").replace(",", ".")))
+        try:
+            # rstrip(".,"): o regex captura a pontuação da frase (ex.: "R$ 1.850,00, ..."),
+            # que viraria um ponto solto no final e quebraria o float ("1850.00.").
+            valores.append(float(m.group(1).rstrip(".,").replace(".", "").replace(",", ".")))
+        except ValueError:
+            pass
     for m in re.finditer(r"total[:\s]+R?\$?\s*([\d.,]+)", texto, re.IGNORECASE):
         try:
             valores.append(float(m.group(1).replace(".", "").replace(",", ".")))
