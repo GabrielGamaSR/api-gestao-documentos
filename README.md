@@ -1,18 +1,14 @@
 # API de Gestão de Documentos — v2 com RAG (Python / FastAPI)
 
-Projeto de portfólio do plano de Gabriel (Fase 2): uma API REST onde o usuário faz
-upload de um documento (nota fiscal, recibo, contrato), a API extrai o texto, guarda
-os dados estruturados e responde perguntas em linguagem natural — "quanto foi gasto
-em novembro?" ou "qual o valor do aluguel?".
+[![CI](https://github.com/GabrielGamaSR/api-gestao-documentos/actions/workflows/ci.yml/badge.svg)](https://github.com/GabrielGamaSR/api-gestao-documentos/actions/workflows/ci.yml)
 
-A **v2** troca a resposta por regras por **RAG de verdade**: o texto é dividido em
-chunks, os trechos relevantes são recuperados por similaridade e a resposta é
-gerada por LLM (quando configurado) ou montada com os trechos citados (modo
-extrativo, sem custo). O schema agora tem migrações Alembic e o deploy no Render
-está pronto (`render.yaml` + `DEPLOY.md`).
+**API no ar:** https://api-gestao-documentos.onrender.com · Docs interativas: https://api-gestao-documentos.onrender.com/docs
 
-Escolhi **Python** porque é o padrão do plano quando não há preferência forte, é a
-stack da vaga da MKdigital (Python/FastAPI) e serve também para dados/IA na Fase 3.
+Projeto de portfólio: uma API REST onde o usuário faz upload de um documento (nota fiscal, recibo, contrato), a API extrai o texto, guarda os dados estruturados e responde perguntas em linguagem natural — "quanto foi gasto em novembro?" ou "qual o valor do aluguel?".
+
+A **v2** troca a resposta por regras por **RAG de verdade**: o texto é dividido em chunks, os trechos relevantes são recuperados por similaridade e a resposta é gerada por LLM (quando configurado) ou montada com os trechos citados (modo extrativo, sem custo). O schema agora tem migrações Alembic e o deploy no Render está pronto (`render.yaml` + `DEPLOY.md`).
+
+Stack: **Python + FastAPI** — a stack da vaga da MKdigital (Python/FastAPI) e base também para dados/IA.
 
 ## O que está pronto (v2, testado em 2026-12-09)
 
@@ -24,6 +20,34 @@ stack da vaga da MKdigital (Python/FastAPI) e serve também para dados/IA na Fas
 - `GET /documents/{id}/perguntas?pergunta=...` — pergunta restrita a um único documento
 - **15 testes automatizados passando** (`python -m pytest -v`): auth, upload, filtros, erro 404, sem token (401), resumo/perguntas (v1) + chunking, recuperação TF-IDF, fallback extrativo, LLM mockado e pergunta por documento (v2)
 
+## Teste rápido (API no ar)
+
+```bash
+# 1. Criar conta
+curl -X POST https://api-gestao-documentos.onrender.com/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"nome": "Teste", "email": "teste@exemplo.com", "senha": "senha123"}'
+
+# 2. Login (copie o access_token da resposta)
+curl -X POST https://api-gestao-documentos.onrender.com/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email": "teste@exemplo.com", "senha": "senha123"}'
+
+# 3. Enviar um documento de exemplo (troque TOKEN pelo access_token)
+echo "Contrato de aluguel: valor mensal R$ 1.850,00, vencimento dia 10." > aluguel.txt
+curl -X POST https://api-gestao-documentos.onrender.com/documents \
+  -H "Authorization: Bearer TOKEN" \
+  -F "file=@aluguel.txt"
+
+# 4. Perguntar sobre os documentos
+curl -X POST https://api-gestao-documentos.onrender.com/documents/perguntas \
+  -H "Authorization: Bearer TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"pergunta": "Qual o valor do aluguel?"}'
+```
+
+No plano gratuito do Render, a API "dorme" após ~15 min sem uso — a primeira requisição pode levar ~1 min (cold start).
+
 ## Como rodar (local, sem Docker)
 
 ```bash
@@ -34,8 +58,7 @@ uvicorn app.main:app --reload
 # Docs interativas: http://localhost:8000/docs
 ```
 
-Por padrão usa SQLite (`app.db`), para começar sem instalar nada. Para PostgreSQL,
-defina `DATABASE_URL` (ver `.env.example`) ou use o Docker abaixo.
+Por padrão usa SQLite (`app.db`), para começar sem instalar nada. Para PostgreSQL, defina `DATABASE_URL` (ver `.env.example`) ou use o Docker abaixo.
 
 ## Variáveis de ambiente
 
@@ -51,18 +74,14 @@ defina `DATABASE_URL` (ver `.env.example`) ou use o Docker abaixo.
 
 ## Migrações (Alembic)
 
-O schema vive em `alembic/versions/` (v2: `0001_criacao_inicial` — users,
-documents e document_chunks). Em produção o `alembic upgrade head` roda
-antes da API subir (docker compose e Render já fazem isso).
+O schema vive em `alembic/versions/` (v2: `0001_criacao_inicial` — users, documents e document_chunks). Em produção o `alembic upgrade head` roda antes da API subir (docker compose e Render já fazem isso).
 
 ```bash
 alembic upgrade head     # aplica as migrações
 alembic revision --autogenerate -m "descricao"   # nova migração após mudar app/models.py
 ```
 
-Local com SQLite, as tabelas ainda são criadas automaticamente (`create_all`).
-Se o `app.db` já existia da v1, rode `alembic stamp head` uma vez para
-marcá-lo como migrado (ou apague o arquivo e rode `alembic upgrade head`).
+Local com SQLite, as tabelas ainda são criadas automaticamente (`create_all`). Se o `app.db` já existia da v1, rode `alembic stamp head` uma vez para marcá-lo como migrado (ou apague o arquivo e rode `alembic upgrade head`).
 
 ## Com Docker + PostgreSQL
 
@@ -73,10 +92,7 @@ docker compose up --build
 
 ## Deploy gratuito (Render)
 
-Ver `DEPLOY.md` — resumo: conecte o repositório no Render como Blueprint
-(`render.yaml` cria a API + o PostgreSQL gratuito) e configure `OPENAI_API_KEY`
-no painel se quiser o modo LLM. **Nunca commite chaves**: use as variáveis de
-ambiente do Render (ou o `.env` local, que está no `.gitignore`).
+Ver `DEPLOY.md` — resumo: conecte o repositório no Render como Blueprint (`render.yaml` cria a API + o PostgreSQL gratuito) e configure `OPENAI_API_KEY` no painel se quiser o modo LLM. **Nunca commite chaves**: use as variáveis de ambiente do Render (ou o `.env` local, que está no `.gitignore`).
 
 ## Testes
 
@@ -85,15 +101,12 @@ python -m pytest -v
 # 15 passed
 ```
 
-## Próximos passos (depois da v2)
+## Próximos passos
 
-1. Publicar a v2 no GitHub e atualizar o LinkedIn/CV — ver `PUBLICAR-GITHUB.md`; CI (GitHub Actions, `pytest` a cada push) já incluída em `.github/workflows/ci.yml`
-2. Deploy no Render seguindo o `DEPLOY.md` e colar a URL pública no README/LinkedIn
-3. Embeddings densos (`sentence-transformers`) quando quiser melhorar a recuperação
-4. OCR de PDFs escaneados (hoje só PDFs com texto) e front-end simples de upload
+1. Embeddings densos (`sentence-transformers`) para melhorar a recuperação
+2. OCR de PDFs escaneados (hoje só PDFs com texto) e front-end simples de upload
+3. Validação do build Docker local (`docker compose up --build`)
 
 ## Por que este projeto nas candidaturas
 
-Ele responde ao que as vagas pedem ao mesmo tempo: MKdigital (FastAPI, PostgreSQL,
-OCR/documentos, AI Bookkeeping Assistant), SoftExpert (Python, RAG, agentes de IA),
-Getronics (Python, FastAPI, Docker) e BIP (REST, bancos de dados, ML/GenAI).
+Ele responde ao que as vagas pedem ao mesmo tempo: MKdigital (FastAPI, PostgreSQL, OCR/documentos, AI Bookkeeping Assistant), SoftExpert (Python, RAG, agentes de IA), Getronics (Python, FastAPI, Docker) e BIP (REST, bancos de dados, ML/GenAI).
