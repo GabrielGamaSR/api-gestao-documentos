@@ -53,6 +53,18 @@ def test_upload_txt_extrai_valor_e_tipo(token):
     assert r.json()["valor_total"] == 1234.56
 
 
+def test_upload_valor_seguido_de_virgula_nao_quebra(token):
+    # Regressão: "R$ 1.850,00, vencimento..." — a vírgula da frase era capturada
+    # pelo regex e virava "1850.00.", quebrando o upload com 500.
+    r = client.post(
+        "/documents",
+        files={"file": ("aluguel.txt", b"Contrato de aluguel: valor mensal R$ 1.850,00, vencimento dia 10.", "text/plain")},
+        headers=token,
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["valor_total"] == 1850.00
+
+
 def test_listagem_com_filtro_tipo(token):
     r = client.get("/documents?tipo=nota_fiscal", headers=token)
     assert r.status_code == 200
