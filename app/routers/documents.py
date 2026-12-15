@@ -6,11 +6,18 @@ from io import BytesIO
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy.orm import Session
 
-from .. import llm, models, rag, schemas
+from .. import llm, models, ocr, rag, schemas
 from ..database import get_db
 from ..security import usuario_atual
 
 router = APIRouter(prefix="/documents", tags=["documents"])
+
+# Tipos aceitos no upload. Imagens e PDFs escaneados passam por OCR
+# (modelo de visão, ver app/ocr.py); PDF com texto e TXT são lidos direto.
+EXTENSOES_IMAGEM = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
+EXTENSOES_ACEITAS = {".pdf", ".txt", *EXTENSOES_IMAGEM}
+# Abaixo disso, o PDF é tratado como escaneado (sem texto extraível).
+MIN_CARACTERES_PDF = 20
 
 MESES = {
     "janeiro": "01", "fevereiro": "02", "março": "03", "marco": "03",
@@ -99,12 +106,60 @@ async def upload_document(
     db: Session = Depends(get_db),
     user: models.User = Depends(usuario_atual),
 ):
+    nome = file.filename or "documento"
+    extensao = os.path.splitext(nome)[1].lower()
+    if extensao not in EXTENSOES_ACEITAS:
+        raise HTTPException(
+            status_code=415,
+            detail=(
+                f"Tipo de arquivo não suportado: {extensao or 'sem extensão'}. "
+                "Envie PDF, TXT ou imagem (PNG, JPG, JPEG)."
+            ),
+        )
     conteudo = await file.read()
-    texto = extrair_texto(file.filename or "documento", conteudo)
+
+    if extensao in EXTENSOES_IMAGEM:
+        # Imagem de documento (foto de recibo, nota etc.): texto via OCR.
+        if not ocr.ocr_configurado():
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "OCR não configurado no servidor (defina OPENAI_API_KEY). "
+                    "Envie um PDF com texto ou um TXT."
+                ),
+            )
+        texto = ocr.extrair_texto_imagem(conteudo, EXTENSOES_IMAGEM[extensao])
+        if not texto:
+            raise HTTPException(
+                status_code=422,
+                detail="Não foi possível ler texto da imagem (OCR). Tente uma imagem mais nítida.",
+            )
+    elif extensao == ".pdf":
+        texto = extrair_texto(nome, conteudo)
+        if len(texto.strip()) < MIN_CARACTERES_PDF:
+            # PDF escaneado: renderiza as páginas e aplica o mesmo OCR.
+            if not ocr.ocr_configurado():
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        "Este PDF parece escaneado (sem texto) e o OCR não está "
+                        "configurado no servidor (defina OPENAI_API_KEY)."
+                    ),
+                )
+            texto_ocr = ocr.extrair_texto_pdf_escaneado(conteudo)
+            if not texto_ocr:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Não foi possível ler texto do PDF escaneado (OCR).",
+                )
+            texto = texto_ocr
+    else:  # .txt
+        texto = extrair_texto(nome, conteudo)
+
     doc = models.Document(
         user_id=user.id,
-        nome_arquivo=file.filename or "documento",
-        tipo=classificar(file.filename or "", texto),
+        nome_arquivo=nome,
+        tipo=classificar(nome, texto),
         valor_total=extrair_valor(texto),
         texto_extraido=texto[:20000],
     )

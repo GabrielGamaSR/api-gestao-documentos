@@ -34,13 +34,19 @@ def llm_configurado() -> bool:
     return bool(os.getenv("OPENAI_API_KEY"))
 
 
-def chat_completion(mensagens: list[dict], timeout: float = 30.0) -> str | None:
-    """Chama o endpoint de chat completions. Devolve o texto ou None se falhar."""
+def chat_completion(
+    mensagens: list[dict], timeout: float = 30.0, modelo: str | None = None
+) -> str | None:
+    """Chama o endpoint de chat completions. Devolve o texto ou None se falhar.
+
+    ``modelo`` permite usar um modelo diferente do ``OPENAI_MODEL`` — é o
+    caso do OCR, que precisa de um modelo de visão (ver ``app/ocr.py``).
+    """
     api_key = os.getenv("OPENAI_API_KEY")
     if not api_key:
         return None
     base_url = os.getenv("OPENAI_BASE_URL", BASE_URL_PADRAO).rstrip("/")
-    modelo = os.getenv("OPENAI_MODEL", MODELO_PADRAO)
+    modelo = modelo or os.getenv("OPENAI_MODEL", MODELO_PADRAO)
     try:
         resposta = httpx.post(
             f"{base_url}/chat/completions",

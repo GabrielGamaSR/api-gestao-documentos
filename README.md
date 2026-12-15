@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/GabrielGamaSR/api-gestao-documentos/actions/workflows/ci.yml/badge.svg)](https://github.com/GabrielGamaSR/api-gestao-documentos/actions/workflows/ci.yml)
 
-**API no ar:** https://api-gestao-documentos.onrender.com · Docs interativas: https://api-gestao-documentos.onrender.com/docs
+**API no ar:** https://api-gestao-documentos.onrender.com · **Demonstração:** https://api-gestao-documentos.onrender.com/demo · Docs interativas: https://api-gestao-documentos.onrender.com/docs
 
 Projeto de portfólio: uma API REST onde o usuário faz upload de um documento (nota fiscal, recibo, contrato), a API extrai o texto, guarda os dados estruturados e responde perguntas em linguagem natural — "quanto foi gasto em novembro?" ou "qual o valor do aluguel?".
 
@@ -13,12 +13,13 @@ Stack: **Python + FastAPI** — a stack da vaga da MKdigital (Python/FastAPI) e 
 ## O que está pronto (v2, testado em 2026-12-09)
 
 - `POST /auth/register` · `POST /auth/login` — JWT, senha com hash (PBKDF2, nunca em texto claro)
-- `POST /documents` — upload de PDF ou TXT, extrai texto, classifica o tipo, identifica o valor total (R$) e **indexa o documento em chunks** para o RAG
+- `POST /documents` — upload de PDF, TXT ou **imagem (PNG/JPG)**; extrai texto, classifica o tipo, identifica o valor total (R$) e **indexa o documento em chunks** para o RAG. Foto de recibo/nota e **PDF escaneado** (sem texto) são lidos por **OCR com modelo de visão** (ver seção OCR abaixo)
+- `GET /` e `GET /demo` — **página de demonstração** em HTML/CSS/JS puro servida pela própria API: criar conta, enviar documento (incluindo foto, para ver o OCR), listar e perguntar com fontes citadas
 - `GET /documents?tipo=nota_fiscal&mes=2026-11` — listagem com filtros
 - `GET /documents/{id}` · `DELETE /documents/{id}` · `GET /documents/{id}/resumo`
 - `POST /documents/perguntas` — **RAG**: recupera os trechos relevantes e responde com LLM (`fonte: "rag"`) ou com os trechos citados (`fonte: "extrativo"`); perguntas de soma/total usam os valores extraídos (`fonte: "estruturado"`). A resposta cita as fontes (`fontes: [{documento_id, nome_arquivo, trecho, score}]`).
 - `GET /documents/{id}/perguntas?pergunta=...` — pergunta restrita a um único documento
-- **15 testes automatizados passando** (`python -m pytest -v`): auth, upload, filtros, erro 404, sem token (401), resumo/perguntas (v1) + chunking, recuperação TF-IDF, fallback extrativo, LLM mockado e pergunta por documento (v2)
+- **24 testes automatizados passando** (`python -m pytest -v`): auth, upload, filtros, erro 404, sem token (401), resumo/perguntas (v1) + chunking, recuperação TF-IDF, fallback extrativo, LLM mockado e pergunta por documento (v2) + OCR de imagem/PDF escaneado mockado, erros 415/422 e página de demonstração (v3)
 
 ## Teste rápido (API no ar)
 
@@ -48,6 +49,20 @@ curl -X POST https://api-gestao-documentos.onrender.com/documents/perguntas \
 
 No plano gratuito do Render, a API "dorme" após ~15 min sem uso — a primeira requisição pode levar ~1 min (cold start).
 
+## OCR (imagem e PDF escaneado)
+
+O upload aceita foto de documento (PNG/JPG/JPEG) e PDF escaneado. Como o plano gratuito do Render não garante binários de sistema (Tesseract/Poppler), o OCR usa um **modelo de visão** pela mesma API compatível com OpenAI do RAG — mesma chave, só muda o modelo (`OPENAI_VISION_MODEL`, padrão `meta-llama/llama-4-scout-17b-16e-instruct`, o Llama 4 Scout da Groq). Páginas de PDF escaneado são renderizadas com `pypdfium2` (wheel com PDFium embutido), até 5 páginas por documento; imagens grandes são reduzidas automaticamente para caber no limite do provedor.
+
+Sem `OPENAI_API_KEY`, imagem/PDF escaneado retornam **422** com explicação (nunca 500); tipo de arquivo não suportado retorna **415**.
+
+Para testar: abra a [página de demonstração](https://api-gestao-documentos.onrender.com/demo), crie a conta de demonstração e envie uma foto de um recibo — depois pergunte o valor. Ou via curl, com o TOKEN do passo 2 acima:
+
+```bash
+curl -X POST https://api-gestao-documentos.onrender.com/documents \
+  -H "Authorization: Bearer TOKEN" \
+  -F "file=@recibo.jpg"
+```
+
 ## Como rodar (local, sem Docker)
 
 ```bash
@@ -69,6 +84,7 @@ Por padrão usa SQLite (`app.db`), para começar sem instalar nada. Para Postgre
 | `OPENAI_API_KEY` | — (vazio) | Chave do LLM. Sem ela, as perguntas usam o modo extrativo. |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | Endpoint compatível com OpenAI (Groq, Together, OpenRouter, Ollama...). |
 | `OPENAI_MODEL` | `gpt-4o-mini` | Modelo do LLM. |
+| `OPENAI_VISION_MODEL` | `meta-llama/llama-4-scout-17b-16e-instruct` | Modelo de visão do OCR (imagem/PDF escaneado), no mesmo provedor/chave. |
 | `EMBEDDING_PROVIDER` | `tfidf` | `tfidf` (padrão, grátis, offline) ou `sentence-transformers` (exige instalar a lib; vetores densos salvos no banco). |
 | `EMBEDDING_MODEL` | `all-MiniLM-L6-v2` | Modelo de embeddings densos, se usar `sentence-transformers`. |
 
@@ -98,14 +114,13 @@ Ver `DEPLOY.md` — resumo: conecte o repositório no Render como Blueprint (`re
 
 ```bash
 python -m pytest -v
-# 15 passed
+# 24 passed
 ```
 
 ## Próximos passos
 
 1. Embeddings densos (`sentence-transformers`) para melhorar a recuperação
-2. OCR de PDFs escaneados (hoje só PDFs com texto) e front-end simples de upload
-3. Validação do build Docker local (`docker compose up --build`)
+2. Validação do build Docker local (`docker compose up --build`)
 
 ## Por que este projeto nas candidaturas
 
