@@ -5,9 +5,10 @@ garantidos (nada de Tesseract/Poppler). Por isso o OCR usa um modelo de
 visão pela mesma API compatível com OpenAI já configurada para o RAG
 (``OPENAI_API_KEY`` / ``OPENAI_BASE_URL``), só trocando o modelo:
 
-- ``OPENAI_VISION_MODEL``: padrão ``meta-llama/llama-4-scout-17b-16e-instruct``
-  (Llama 4 Scout na Groq; aceita imagem em base64 no formato ``image_url``,
-  até 5 imagens por requisição e 4 MB em base64 por imagem).
+- ``OPENAI_VISION_MODEL``: padrão ``qwen/qwen3.8-27b``
+  (modelo de visão atual da Groq; aceita imagem em base64 no formato
+  ``image_url``. O anterior, Llama 4 Scout, foi aposentado pela Groq
+  em 2026-07-17 no plano gratuito.)
 
 Para PDF escaneado, as páginas são renderizadas como imagem com
 ``pypdfium2`` (wheel com o PDFium embutido, sem dependência de sistema) e
@@ -25,7 +26,7 @@ from . import llm
 
 logger = logging.getLogger(__name__)
 
-MODELO_VISAO_PADRAO = "meta-llama/llama-4-scout-17b-16e-instruct"
+MODELO_VISAO_PADRAO = "qwen/qwen3.8-27b"
 MAX_PAGINAS_PDF = 5
 # A Groq aceita até 4 MB em base64 por imagem (~3 MB de arquivo).
 MAX_BYTES_IMAGEM = 3 * 1024 * 1024

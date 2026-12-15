@@ -51,7 +51,7 @@ No plano gratuito do Render, a API "dorme" após ~15 min sem uso — a primeira 
 
 ## OCR (imagem e PDF escaneado)
 
-O upload aceita foto de documento (PNG/JPG/JPEG) e PDF escaneado. Como o plano gratuito do Render não garante binários de sistema (Tesseract/Poppler), o OCR usa um **modelo de visão** pela mesma API compatível com OpenAI do RAG — mesma chave, só muda o modelo (`OPENAI_VISION_MODEL`, padrão `meta-llama/llama-4-scout-17b-16e-instruct`, o Llama 4 Scout da Groq). Páginas de PDF escaneado são renderizadas com `pypdfium2` (wheel com PDFium embutido), até 5 páginas por documento; imagens grandes são reduzidas automaticamente para caber no limite do provedor.
+O upload aceita foto de documento (PNG/JPG/JPEG) e PDF escaneado. Como o plano gratuito do Render não garante binários de sistema (Tesseract/Poppler), o OCR usa um **modelo de visão** pela mesma API compatível com OpenAI do RAG — mesma chave, só muda o modelo (`OPENAI_VISION_MODEL`, padrão `qwen/qwen3.8-27b`, o modelo de visão atual da Groq). Páginas de PDF escaneado são renderizadas com `pypdfium2` (wheel com PDFium embutido), até 5 páginas por documento; imagens grandes são reduzidas automaticamente para caber no limite do provedor.
 
 Sem `OPENAI_API_KEY`, imagem/PDF escaneado retornam **422** com explicação (nunca 500); tipo de arquivo não suportado retorna **415**.
 
@@ -84,7 +84,7 @@ Por padrão usa SQLite (`app.db`), para começar sem instalar nada. Para Postgre
 | `OPENAI_API_KEY` | — (vazio) | Chave do LLM. Sem ela, as perguntas usam o modo extrativo. |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | Endpoint compatível com OpenAI (Groq, Together, OpenRouter, Ollama...). |
 | `OPENAI_MODEL` | `gpt-4o-mini` | Modelo do LLM. |
-| `OPENAI_VISION_MODEL` | `meta-llama/llama-4-scout-17b-16e-instruct` | Modelo de visão do OCR (imagem/PDF escaneado), no mesmo provedor/chave. |
+| `OPENAI_VISION_MODEL` | `qwen/qwen3.8-27b` | Modelo de visão do OCR (imagem/PDF escaneado), no mesmo provedor/chave. |
 | `EMBEDDING_PROVIDER` | `tfidf` | `tfidf` (padrão, grátis, offline) ou `sentence-transformers` (exige instalar a lib; vetores densos salvos no banco). |
 | `EMBEDDING_MODEL` | `all-MiniLM-L6-v2` | Modelo de embeddings densos, se usar `sentence-transformers`. |
 
