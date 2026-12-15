@@ -209,21 +209,35 @@ def recuperar(db, user_id: int, pergunta: str, top_k: int = TOP_K_PADRAO, docume
         for d in db.query(models.Document)
         .filter(models.Document.user_id == user_id).all()
     }
-    textos = [c.texto for c in chunks]
+
+    def texto_para_busca(chunk) -> str:
+        """Chunk + metadados (tipo e nome do arquivo) para a recuperação.
+
+        Chunks novos já são indexados com os metadados; esta augmentação na
+        consulta cobre documentos antigos, indexados antes dessa mudança,
+        sem exigir reupload. O trecho devolvido/citado continua sendo o
+        texto original do chunk.
+        """
+        doc = docs_por_id.get(chunk.document_id)
+        if doc is None or chunk.texto.startswith("Tipo do documento:"):
+            return chunk.texto
+        return f"Tipo do documento: {doc.tipo}. Arquivo: {doc.nome_arquivo}. {chunk.texto}"
+
+    textos = [texto_para_busca(c) for c in chunks]
     embedder = get_embedder(textos)
 
     if isinstance(embedder, SentenceTransformerEmbedder):
         import json
 
         vetores_chunks: list[list[float]] = []
-        for c in chunks:
+        for c, texto in zip(chunks, textos):
             if c.embedding:
                 try:
                     vetores_chunks.append(json.loads(c.embedding))
                     continue
                 except (ValueError, TypeError):
                     pass
-            vetores_chunks.append(embedder.vetor(c.texto))
+            vetores_chunks.append(embedder.vetor(texto))
         vetor_pergunta = embedder.vetor(pergunta)
         scores = [_cosseno_denso(v, vetor_pergunta) for v in vetores_chunks]
     else:

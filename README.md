@@ -19,7 +19,7 @@ Stack: **Python + FastAPI** — a stack da vaga da MKdigital (Python/FastAPI) e 
 - `GET /documents/{id}` · `DELETE /documents/{id}` · `GET /documents/{id}/resumo`
 - `POST /documents/perguntas` — **RAG**: recupera os trechos relevantes e responde com LLM (`fonte: "rag"`) ou com os trechos citados (`fonte: "extrativo"`); perguntas de soma/total usam os valores extraídos (`fonte: "estruturado"`). A resposta cita as fontes (`fontes: [{documento_id, nome_arquivo, trecho, score}]`).
 - `GET /documents/{id}/perguntas?pergunta=...` — pergunta restrita a um único documento
-- **24 testes automatizados passando** (`python -m pytest -v`): auth, upload, filtros, erro 404, sem token (401), resumo/perguntas (v1) + chunking, recuperação TF-IDF, fallback extrativo, LLM mockado e pergunta por documento (v2) + OCR de imagem/PDF escaneado mockado, erros 415/422 e página de demonstração (v3)
+- **26 testes automatizados passando** (`python -m pytest -v`): auth, upload, filtros, erro 404, sem token (401), resumo/perguntas (v1) + chunking, recuperação TF-IDF, fallback extrativo, LLM mockado e pergunta por documento (v2) + OCR de imagem/PDF escaneado mockado, erros 415/422 e página de demonstração (v3)
 
 ## Teste rápido (API no ar)
 

@@ -31,7 +31,23 @@ def classificar(nome: str, texto: str) -> str:
     alvo = f"{nome} {texto}".lower()
     if "nota fiscal" in alvo or "nota_fiscal" in alvo or "nfe" in alvo:
         return "nota_fiscal"
-    if "recibo" in alvo:
+    # Comprovantes de maquininha raramente trazem a palavra "recibo"; eles
+    # se identificam por expressões como "VALOR VENDA" e "Via do
+    # Estabelecimento/Cliente". Sem isso, caíam em "outro" e perguntas como
+    # "qual o valor do recibo?" não encontravam o documento.
+    if any(
+        termo in alvo
+        for termo in (
+            "recibo",
+            "comprovante",
+            "valor venda",
+            "via do estabelecimento",
+            "via do cliente",
+            "via estabelecimento",
+            "via cliente",
+            "paywave",
+        )
+    ):
         return "recibo"
     if "contrato" in alvo:
         return "contrato"
@@ -81,7 +97,14 @@ def indexar_documento(db: Session, doc: models.Document) -> None:
     """
     try:
         db.query(models.DocumentChunk).filter(models.DocumentChunk.document_id == doc.id).delete()
-        textos = rag.chunk_text(doc.texto_extraido or "")
+        # Metadados entram no texto indexado: termos como "recibo" (o tipo)
+        # ou o nome do arquivo passam a encontrar o documento mesmo quando
+        # não aparecem no texto extraído/OCR.
+        texto_indexado = (
+            f"Tipo do documento: {doc.tipo}. Arquivo: {doc.nome_arquivo}. "
+            f"{doc.texto_extraido or ''}"
+        )
+        textos = rag.chunk_text(texto_indexado)
         usar_denso = False
         embedder = None
         if os.getenv("EMBEDDING_PROVIDER", "tfidf").lower() == "sentence-transformers":
@@ -217,7 +240,7 @@ def resumo_document(doc_id: int, db: Session = Depends(get_db), user: models.Use
     }
 
 
-def _fontes_de_documentos(db: Session, docs: list[models.Document]) -> list[schemas.FonteUsada]:
+def _fontes_de_documentos(docs: list[models.Document]) -> list[schemas.FonteUsada]:
     return [
         schemas.FonteUsada(
             documento_id=d.id,
@@ -264,6 +287,60 @@ def _responder_rag(db: Session, user: models.User, pergunta: str, document_id: i
     }
 
 
+def _formatar_reais(valor: float) -> str:
+    return f"R$ {valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _responder_valor_estruturado(docs: list[models.Document], pergunta_original: str) -> dict | None:
+    """Fallback para pergunta de valor quando o RAG não recupera trecho.
+
+    Caso real: comprovante de maquininha cujo OCR não contém a palavra
+    "recibo" — a similaridade TF-IDF fica em zero, embora o valor já tenha
+    sido extraído no upload. Em vez de "não encontrei", responde com o
+    valor estruturado, mas só quando dá para identificar o documento sem
+    chute: o tipo citado na pergunta (reclassificando o texto, o que cobre
+    documentos antigos salvos como "outro") ou um único documento com valor.
+    """
+    pergunta = pergunta_original.lower()
+    if not any(p in pergunta for p in ("valor", "preço", "preco", "custou", "custa")):
+        return None
+
+    tipo_mencionado = None
+    if "recibo" in pergunta or "comprovante" in pergunta:
+        tipo_mencionado = "recibo"
+    elif "nota fiscal" in pergunta or "nfe" in pergunta:
+        tipo_mencionado = "nota_fiscal"
+    elif "contrato" in pergunta:
+        tipo_mencionado = "contrato"
+
+    candidatos = [d for d in docs if d.valor_total is not None]
+    if tipo_mencionado:
+        candidatos = [
+            d for d in candidatos
+            if d.tipo == tipo_mencionado
+            or classificar(d.nome_arquivo, d.texto_extraido or "") == tipo_mencionado
+        ]
+    elif len(candidatos) != 1:
+        return None
+    if not candidatos:
+        return None
+
+    if len(candidatos) == 1:
+        doc = candidatos[0]
+        resposta = f"O valor do documento {doc.nome_arquivo} é {_formatar_reais(doc.valor_total)}."
+    else:
+        itens = "; ".join(
+            f"{d.nome_arquivo}: {_formatar_reais(d.valor_total)}" for d in candidatos
+        )
+        resposta = f"Encontrei {len(candidatos)} documentos desse tipo: {itens}."
+    return {
+        "resposta": resposta,
+        "documentos_usados": [d.id for d in candidatos],
+        "fonte": "estruturado",
+        "fontes": _fontes_de_documentos(candidatos),
+    }
+
+
 @router.post("/perguntas", response_model=schemas.PerguntaOut)
 def perguntar(dados: schemas.PerguntaIn, db: Session = Depends(get_db), user: models.User = Depends(usuario_atual)):
     pergunta = dados.pergunta.lower()
@@ -286,10 +363,17 @@ def perguntar(dados: schemas.PerguntaIn, db: Session = Depends(get_db), user: mo
             "resposta": f"Soma dos valores identificados: R$ {total:.2f}, em {len(filtrados)} documento(s).",
             "documentos_usados": [d.id for d in filtrados],
             "fonte": "estruturado",
-            "fontes": _fontes_de_documentos(db, filtrados),
+            "fontes": _fontes_de_documentos(filtrados),
         }
 
-    return _responder_rag(db, user, dados.pergunta)
+    resultado = _responder_rag(db, user, dados.pergunta)
+    if "não encontrei" in resultado["resposta"].lower():
+        # Pergunta de valor sem trecho recuperado: usa o valor estruturado
+        # extraído no upload, quando o documento é identificável.
+        fallback = _responder_valor_estruturado(docs, dados.pergunta)
+        if fallback is not None:
+            return fallback
+    return resultado
 
 
 @router.get("/{doc_id}/perguntas", response_model=schemas.PerguntaOut)
