@@ -10,6 +10,8 @@ A **v2** troca a resposta por regras por **RAG de verdade**: o texto é dividido
 
 Stack: **Python + FastAPI** — a stack da vaga da MKdigital (Python/FastAPI) e base também para dados/IA.
 
+![Página de demonstração: conta demo, envio de documento com OCR e pergunta com fontes citadas](docs/screenshots/demo.jpg)
+
 ## O que está pronto (v2, testado em 2026-12-09)
 
 - `POST /auth/register` · `POST /auth/login` — JWT, senha com hash (PBKDF2, nunca em texto claro)
